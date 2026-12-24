@@ -5,7 +5,6 @@ import { AthletesTableView } from './components/AthletesTableView';
 import { CaborView } from './components/CaborView';
 import { OverviewView } from './components/OverviewView';
 import { ProvincesView } from './components/ProvincesView';
-import { SyncModal } from './components/SyncModal';
 import { useSheetSync } from './hooks/useSheetSync';
 import { AthleteRecord, DashboardFilter, NavView, NormalizedStatus } from './types';
 import { formatSyncClock } from './utils/csvParser';
@@ -33,7 +32,6 @@ const NAV_ITEMS: Array<{ id: NavView; label: string }> = [
 
 export default function App() {
   const {
-    config,
     records,
     isInitialLoading,
     isSyncing,
@@ -42,17 +40,12 @@ export default function App() {
     lastDiff,
     sourceLabel,
     refreshNow,
-    connectGoogleSheet,
-    importLocalCsvFile,
-    revertToBundledCsv,
-    setIntervalSeconds,
     dismissDiff,
   } = useSheetSync();
 
   const [view, setView] = useState<NavView>('ringkasan');
   const [filter, setFilter] = useState<DashboardFilter>(INITIAL_FILTER);
   const [selectedAthleteKey, setSelectedAthleteKey] = useState<string | null>(null);
-  const [syncModalOpen, setSyncModalOpen] = useState(false);
 
   const stats = useMemo(() => computeSummaryStats(records), [records]);
   const provinceStats = useMemo(() => computeProvinceStats(records), [records]);
@@ -196,12 +189,17 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: Sync icon ONLY animates while syncing, stops when finished */}
+          {/* Zone 3: Sync icon ONLY animates while syncing (auto every 30s or clicked to refresh) */}
           <button
             type="button"
-            onClick={() => setSyncModalOpen(true)}
-            aria-label={isSyncing ? 'Sedang menyinkronkan data' : 'Pengaturan sinkronisasi'}
-            title={isSyncing ? 'Sedang menyinkronkan data...' : 'Sinkronisasi otomatis setiap 30 detik'}
+            disabled={isSyncing}
+            onClick={() => void refreshNow()}
+            aria-label={isSyncing ? 'Sedang menyinkronkan data' : 'Perbarui data sekarang'}
+            title={
+              isSyncing
+                ? 'Sedang menyinkronkan data...'
+                : 'Tersinkronisasi otomatis setiap 30 detik (klik untuk perbarui sekarang)'
+            }
             className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border transition-colors ${
               isSyncing
                 ? 'border-[#0A66FF] bg-[#EBF3FF] text-[#0A66FF]'
@@ -268,7 +266,7 @@ export default function App() {
         )}
 
         {/* Sync error alert */}
-        {error && !syncModalOpen && (
+        {error && (
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#F1CACA] bg-[#FFF5F5] px-4 py-3 text-[13px] text-[#9B1C1C]">
             <div className="flex items-center gap-2">
               <AlertCircle className="h-4 w-4 shrink-0" />
@@ -276,10 +274,11 @@ export default function App() {
             </div>
             <button
               type="button"
-              onClick={() => setSyncModalOpen(true)}
-              className="font-semibold underline hover:text-[#7F1D1D]"
+              disabled={isSyncing}
+              onClick={() => void refreshNow()}
+              className="font-semibold underline hover:text-[#7F1D1D] disabled:opacity-60"
             >
-              Atur sumber data
+              Coba lagi
             </button>
           </div>
         )}
@@ -338,8 +337,7 @@ export default function App() {
         <div className="mx-auto flex max-w-[1320px] flex-col gap-2 px-4 py-4 text-[12px] text-[#475D7A] sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
           <span className="font-medium text-[#0B1E3D]">Data Atlet PORWANAS XV Lampung 2027</span>
           <span className="font-mono tabular-nums">
-            Sumber: {config.sourceType === 'gsheet' ? 'Google Sheets Live' : sourceLabel} · Cek
-            terakhir {formatSyncClock(lastSyncAt)}
+            {sourceLabel} · Cek terakhir {formatSyncClock(lastSyncAt)}
           </span>
         </div>
       </footer>
@@ -349,22 +347,6 @@ export default function App() {
         relatedEntries={relatedEntries}
         onClose={() => setSelectedAthleteKey(null)}
         onSelectRelated={handleSelectAthlete}
-      />
-
-      <SyncModal
-        isOpen={syncModalOpen}
-        config={config}
-        sourceLabel={sourceLabel}
-        totalRecords={records.length}
-        lastSyncAt={lastSyncAt}
-        isSyncing={isSyncing}
-        error={error}
-        onClose={() => setSyncModalOpen(false)}
-        onRefreshNow={refreshNow}
-        onConnectGoogleSheet={connectGoogleSheet}
-        onImportCsvFile={importLocalCsvFile}
-        onRevertLocal={revertToBundledCsv}
-        onChangeInterval={setIntervalSeconds}
       />
     </div>
   );

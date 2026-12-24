@@ -1,10 +1,14 @@
 import { AthleteRecord, NormalizedStatus } from '../types';
 
+export const DEFAULT_GOOGLE_SHEET_ID = '1Pe4NSMt9nOb3Y97NI_dfX2lIZOqTGhKdaqG_Qb9NCvg';
+
+export const DEFAULT_GOOGLE_SHEET_URL = `https://docs.google.com/spreadsheets/d/${DEFAULT_GOOGLE_SHEET_ID}/export?format=csv`;
+
 export const DEFAULT_LOCAL_CSV_URL =
   './assets/aistudio/Formulir_Pendaftaran_Atlet_PORWANAS_XV_Lampung_2027__Jawaban__e0625e14';
 
 export const DEFAULT_LOCAL_CSV_LABEL =
-  'Formulir Pendaftaran Atlet PORWANAS XV Lampung 2027 (Jawaban)';
+  'Google Sheets · Formulir Pendaftaran Atlet PORWANAS XV Lampung 2027';
 
 /**
  * RFC 4180 CSV parser handling BOM, CRLF/LF, escaped double quotes,
