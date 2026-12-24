@@ -167,6 +167,22 @@ export function sanitizeExternalUrl(raw: string): string {
   }
 }
 
+export function extractDriveFolderId(folderUrl: string): string | null {
+  const trimmed = folderUrl.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.hostname.toLowerCase() !== 'drive.google.com') return null;
+    const match = parsed.pathname.match(/\/drive\/(?:u\/\d+\/)?folders\/([a-zA-Z0-9_-]{10,120})/);
+    if (match) return match[1];
+    const idParam = parsed.searchParams.get('id');
+    if (idParam && /^[a-zA-Z0-9_-]{10,120}$/.test(idParam)) return idParam;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 function cleanTextSpaces(value: string): string {
   return value.replace(/[\u00A0\u200B-\u200D\uFEFF]/g, ' ').replace(/\s+/g, ' ').trim();
 }

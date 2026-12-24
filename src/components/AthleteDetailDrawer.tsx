@@ -1,15 +1,18 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import {
   CheckCircle2,
+  Download,
   ExternalLink,
   FileText,
   FolderOpen,
+  IdCard,
+  Loader2,
   ShieldCheck,
   X,
   XCircle,
 } from 'lucide-react';
 import { AthleteRecord } from '../types';
-import { formatCompactTimestamp } from '../utils/csvParser';
+import { extractDriveFolderId, formatCompactTimestamp } from '../utils/csvParser';
 import { StatusIndicator } from './StatusIndicator';
 
 interface AthleteDetailDrawerProps {
@@ -19,12 +22,28 @@ interface AthleteDetailDrawerProps {
   onSelectRelated: (record: AthleteRecord) => void;
 }
 
+interface IdCardState {
+  status: 'idle' | 'loading' | 'found' | 'not_found' | 'fallback';
+  fileName?: string;
+  viewUrl?: string;
+  previewUrl?: string;
+  downloadUrl?: string;
+}
+
+const idCardCache = new Map<string, IdCardState>();
+
 export function AthleteDetailDrawer({
   record,
   relatedEntries,
   onClose,
   onSelectRelated,
 }: AthleteDetailDrawerProps) {
+  const [idCard, setIdCard] = useState<IdCardState>({ status: 'idle' });
+  const [showPreview, setShowPreview] = useState(true);
+
+  const folderId = record ? extractDriveFolderId(record.folderUrl) : null;
+  const isVerified = record?.status === 'Terverifikasi';
+
   useEffect(() => {
     if (!record) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -33,6 +52,65 @@ export function AthleteDetailDrawer({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [record, onClose]);
+
+  useEffect(() => {
+    if (!record || !isVerified || !folderId) {
+      setIdCard({ status: 'idle' });
+      return;
+    }
+
+    const cached = idCardCache.get(folderId);
+    if (cached) {
+      setIdCard(cached);
+      return;
+    }
+
+    let cancelled = false;
+    setIdCard({ status: 'loading' });
+
+    fetch(`/api/drive-idcard?folderId=${encodeURIComponent(folderId)}`, {
+      cache: 'no-store',
+    })
+      .then(async (res) => {
+        if (!res.ok) {
+          throw new Error('api-unavailable');
+        }
+        const data = (await res.json()) as {
+          found?: boolean;
+          fileName?: string;
+          viewUrl?: string;
+          previewUrl?: string;
+          downloadUrl?: string;
+        };
+        if (cancelled) return;
+        if (data.found && data.viewUrl && data.previewUrl) {
+          const resolved: IdCardState = {
+            status: 'found',
+            fileName: data.fileName || `ID_CARD_${record.name}.pdf`,
+            viewUrl: data.viewUrl,
+            previewUrl: data.previewUrl,
+            downloadUrl: data.downloadUrl,
+          };
+          idCardCache.set(folderId, resolved);
+          setIdCard(resolved);
+        } else {
+          const notFound: IdCardState = { status: 'not_found' };
+          setIdCard(notFound);
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        // Static hosting fallback (e.g., GitHub Pages where /api/drive-idcard does not exist)
+        setIdCard({
+          status: 'fallback',
+          fileName: `ID_CARD_${record.name}.pdf`,
+        });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [record, isVerified, folderId]);
 
   if (!record) return null;
 
@@ -44,6 +122,8 @@ export function AthleteDetailDrawer({
     { label: 'Pas Foto', url: record.docs.foto },
   ];
 
+  const expectedIdCardName = `ID_CARD_${record.name}.pdf`;
+
   return (
     <div
       className="fixed inset-0 z-50 flex justify-end bg-[#0B1E3D]/35 backdrop-blur-[2px]"
@@ -53,7 +133,7 @@ export function AthleteDetailDrawer({
       onClick={onClose}
     >
       <div
-        className="flex h-full w-full max-w-[500px] flex-col border-l border-[#D5E3F7] bg-white shadow-2xl shadow-[#0B1E3D]/20"
+        className="flex h-full w-full max-w-[540px] flex-col border-l border-[#D5E3F7] bg-white shadow-2xl shadow-[#0B1E3D]/20"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -122,6 +202,133 @@ export function AthleteDetailDrawer({
               <dd className="mt-0.5 break-all text-[#0B1E3D]">{record.email || '—'}</dd>
             </div>
           </dl>
+
+          {/* ID Card section for verified athletes */}
+          {isVerified && folderId && (
+            <div className="border-t border-[#E6EEF9] pt-5">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#0046B8]">
+                  <IdCard className="h-4 w-4 text-[#0A66FF]" />
+                  ID Card Atlet (Terverifikasi)
+                </h3>
+                {(idCard.status === 'found' || idCard.status === 'fallback') && (
+                  <button
+                    type="button"
+                    onClick={() => setShowPreview((p) => !p)}
+                    className="text-[12px] font-semibold text-[#0052CC] hover:underline"
+                  >
+                    {showPreview ? 'Sembunyikan pratinjau' : 'Tampilkan pratinjau'}
+                  </button>
+                )}
+              </div>
+
+              <div className="overflow-hidden rounded-lg border border-[#CFE0FA] bg-[#F5F9FF]">
+                {idCard.status === 'loading' && (
+                  <div className="flex items-center gap-2.5 px-4 py-3.5 text-[13px] text-[#475D7A]">
+                    <Loader2 className="h-4 w-4 animate-spin text-[#0A66FF]" />
+                    <span>Mencari file {expectedIdCardName} di folder Drive...</span>
+                  </div>
+                )}
+
+                {idCard.status === 'found' && (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[#0B1E3D]">
+                          <CheckCircle2 className="h-4 w-4 shrink-0 text-[#059669]" />
+                          <span className="truncate">{idCard.fileName}</span>
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        {idCard.downloadUrl && (
+                          <a
+                            href={idCard.downloadUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded border border-[#CFE0FA] bg-white px-2.5 py-1 text-[12px] font-semibold text-[#0B1E3D] hover:border-[#0A66FF] hover:text-[#0052CC]"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            Unduh
+                          </a>
+                        )}
+                        <a
+                          href={idCard.viewUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded bg-[#0A66FF] px-2.5 py-1 text-[12px] font-semibold text-white hover:bg-[#0052CC]"
+                        >
+                          Buka PDF
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      </div>
+                    </div>
+                    {showPreview && idCard.previewUrl && (
+                      <div className="border-t border-[#D5E3F7] bg-white">
+                        <iframe
+                          src={idCard.previewUrl}
+                          title={`Pratinjau ${idCard.fileName}`}
+                          className="h-[340px] w-full border-0"
+                          loading="lazy"
+                        />
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {idCard.status === 'fallback' && (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                      <div className="min-w-0">
+                        <div className="truncate text-[13px] font-semibold text-[#0B1E3D]">
+                          {expectedIdCardName}
+                        </div>
+                        <p className="text-[11.5px] text-[#475D7A]">
+                          Pilih file PDF ID Card dari daftar folder Drive di bawah
+                        </p>
+                      </div>
+                      <a
+                        href={record.folderUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex shrink-0 items-center gap-1 rounded bg-[#0A66FF] px-2.5 py-1 text-[12px] font-semibold text-white hover:bg-[#0052CC]"
+                      >
+                        Buka Folder
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    </div>
+                    {showPreview && (
+                      <div className="border-t border-[#D5E3F7] bg-white">
+                        <iframe
+                          src={`https://drive.google.com/embeddedfolderview?id=${encodeURIComponent(folderId)}#list`}
+                          title={`Isi folder Drive ${record.name}`}
+                          className="h-[240px] w-full border-0"
+                          loading="lazy"
+                        />
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {idCard.status === 'not_found' && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-[13px] text-[#475D7A]">
+                    <span>
+                      File <strong className="text-[#0B1E3D]">{expectedIdCardName}</strong> belum
+                      ditemukan di folder Drive ini.
+                    </span>
+                    <a
+                      href={record.folderUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex shrink-0 items-center gap-1 font-semibold text-[#0052CC] hover:underline"
+                    >
+                      Cek Folder
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* Verification notes (Keterangan) */}
           {record.notes && (

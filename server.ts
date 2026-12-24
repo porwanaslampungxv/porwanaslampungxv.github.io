@@ -223,6 +223,89 @@ async function createServer() {
     }
   });
 
+  function decodeHtmlEntities(input: string): string {
+    return input
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&#x27;/gi, "'");
+  }
+
+  app.get('/api/drive-idcard', async (req, res) => {
+    const folderId = typeof req.query.folderId === 'string' ? req.query.folderId.trim() : '';
+    if (!/^[a-zA-Z0-9_-]{10,120}$/.test(folderId)) {
+      res.status(400).json({ error: 'ID folder Google Drive tidak valid.' });
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+
+    try {
+      const embedUrl = `https://drive.google.com/embeddedfolderview?id=${encodeURIComponent(folderId)}#list`;
+      const driveRes = await fetch(embedUrl, {
+        method: 'GET',
+        signal: controller.signal,
+        headers: {
+          Accept: 'text/html;q=0.9,*/*;q=0.1',
+          'User-Agent': 'PORWANAS-IDCardLookup/1.0',
+        },
+      });
+
+      if (!driveRes.ok) {
+        res.status(404).json({ found: false, error: 'Folder Drive tidak dapat diakses.' });
+        return;
+      }
+
+      const buffer = await driveRes.arrayBuffer();
+      if (buffer.byteLength > 2 * 1024 * 1024) {
+        res.status(413).json({ found: false, error: 'Ukuran daftar folder melebihi batas.' });
+        return;
+      }
+
+      const html = new TextDecoder('utf-8').decode(buffer);
+      const entryRegex =
+        /id="entry-([a-zA-Z0-9_-]+)"[\s\S]*?<div class="flip-entry-title">([^<]+)<\/div>/g;
+
+      let match: RegExpExecArray | null;
+      let found: { fileId: string; fileName: string } | null = null;
+      while ((match = entryRegex.exec(html)) !== null) {
+        const fileId = match[1];
+        const fileName = decodeHtmlEntities(match[2].trim());
+        const upper = fileName.toUpperCase();
+        if (upper.startsWith('ID_CARD_') && upper.endsWith('.PDF')) {
+          found = { fileId, fileName };
+          break;
+        }
+      }
+
+      res.setHeader('Cache-Control', 'no-store');
+      if (!found) {
+        res.json({ found: false });
+        return;
+      }
+
+      res.json({
+        found: true,
+        fileId: found.fileId,
+        fileName: found.fileName,
+        viewUrl: `https://drive.google.com/file/d/${found.fileId}/view`,
+        previewUrl: `https://drive.google.com/file/d/${found.fileId}/preview`,
+        downloadUrl: `https://drive.google.com/uc?export=download&id=${found.fileId}`,
+      });
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.name === 'AbortError'
+          ? 'Waktu pemeriksaan folder Google Drive habis.'
+          : 'Gagal membaca isi folder Google Drive.';
+      res.status(502).json({ found: false, error: msg });
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
