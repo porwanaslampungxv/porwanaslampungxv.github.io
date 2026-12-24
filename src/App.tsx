@@ -1,5 +1,14 @@
-import { useMemo, useState } from 'react';
-import { AlertCircle, CheckCircle2, Lock, LogOut, RefreshCw, ShieldCheck, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Clock,
+  Lock,
+  LogOut,
+  RefreshCw,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
 import { AthleteDetailDrawer } from './components/AthleteDetailDrawer';
 import { AthletesTableView } from './components/AthletesTableView';
 import { CaborView } from './components/CaborView';
@@ -17,15 +26,103 @@ import {
 } from './utils/dataStats';
 
 const ADMIN_SESSION_KEY = 'porwanas_xv_admin_session_v1';
+const ADMIN_UPDATE_RELOAD_KEY = 'porwanas_xv_update_reload_v1';
+const ADMIN_IDLE_TIMEOUT_MS = 15 * 60 * 1000; // 15 menit tanpa aktivitas
+const ADMIN_WARNING_BEFORE_MS = 60 * 1000; // Peringatan 60 detik terakhir
+const ACTIVITY_STORAGE_THROTTLE_MS = 5 * 1000;
 
-function loadSavedAdmin(): AdminAccount | null {
+type SessionNotice = 'idle' | 'reload' | null;
+
+interface StoredAdminSession {
+  email: string;
+  lastActivityAt: number;
+}
+
+function isManualPageReload(): boolean {
   try {
-    const email = window.localStorage.getItem(ADMIN_SESSION_KEY);
-    if (!email) return null;
-    // Re-validate against ADMIN_ACCOUNTS so removing an admin in code immediately ends their session
-    return findAdminByEmail(email);
+    const entries = window.performance.getEntriesByType('navigation');
+    if (entries.length > 0) {
+      const nav = entries[0] as PerformanceNavigationTiming;
+      return nav.type === 'reload';
+    }
+    // Fallback for older browsers
+    return window.performance.navigation?.type === 1;
   } catch {
-    return null;
+    return false;
+  }
+}
+
+function clearStoredAdminSession(): void {
+  try {
+    window.sessionStorage.removeItem(ADMIN_SESSION_KEY);
+    window.localStorage.removeItem(ADMIN_SESSION_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function saveStoredAdminSession(email: string, lastActivityAt: number): void {
+  try {
+    const payload: StoredAdminSession = { email, lastActivityAt };
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(payload));
+    window.localStorage.removeItem(ADMIN_SESSION_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function loadInitialAdminState(): {
+  admin: AdminAccount | null;
+  lastActivityAt: number;
+  notice: SessionNotice;
+} {
+  try {
+    // Clean up legacy persistent localStorage sessions from older versions
+    window.localStorage.removeItem(ADMIN_SESSION_KEY);
+
+    const isUpdateReload = window.sessionStorage.getItem(ADMIN_UPDATE_RELOAD_KEY) === '1';
+    window.sessionStorage.removeItem(ADMIN_UPDATE_RELOAD_KEY);
+
+    const raw = window.sessionStorage.getItem(ADMIN_SESSION_KEY);
+    if (!raw) {
+      return { admin: null, lastActivityAt: Date.now(), notice: null };
+    }
+
+    // Manual browser refresh ends the admin session (internal update reloads preserve it)
+    if (isManualPageReload() && !isUpdateReload) {
+      clearStoredAdminSession();
+      return { admin: null, lastActivityAt: Date.now(), notice: 'reload' };
+    }
+
+    let email = '';
+    let lastActivityAt = Date.now();
+    try {
+      const parsed = JSON.parse(raw) as Partial<StoredAdminSession>;
+      email = typeof parsed.email === 'string' ? parsed.email : '';
+      lastActivityAt =
+        typeof parsed.lastActivityAt === 'number' && Number.isFinite(parsed.lastActivityAt)
+          ? parsed.lastActivityAt
+          : Date.now();
+    } catch {
+      clearStoredAdminSession();
+      return { admin: null, lastActivityAt: Date.now(), notice: null };
+    }
+
+    // Re-validate against ADMIN_ACCOUNTS so removing an admin in code immediately ends their session
+    const account = findAdminByEmail(email);
+    if (!account) {
+      clearStoredAdminSession();
+      return { admin: null, lastActivityAt: Date.now(), notice: null };
+    }
+
+    if (Date.now() - lastActivityAt >= ADMIN_IDLE_TIMEOUT_MS) {
+      clearStoredAdminSession();
+      return { admin: null, lastActivityAt: Date.now(), notice: 'idle' };
+    }
+
+    return { admin: account, lastActivityAt, notice: null };
+  } catch {
+    return { admin: null, lastActivityAt: Date.now(), notice: null };
   }
 }
 
@@ -58,34 +155,113 @@ export default function App() {
     dismissDiff,
   } = useSheetSync();
 
+  const initialSession = useMemo(() => loadInitialAdminState(), []);
   const [view, setView] = useState<NavView>('ringkasan');
   const [filter, setFilter] = useState<DashboardFilter>(INITIAL_FILTER);
   const [selectedAthleteKey, setSelectedAthleteKey] = useState<string | null>(null);
-  const [admin, setAdmin] = useState<AdminAccount | null>(() => loadSavedAdmin());
+  const [admin, setAdmin] = useState<AdminAccount | null>(initialSession.admin);
   const [loginModalOpen, setLoginModalOpen] = useState(false);
+  const [sessionNotice, setSessionNotice] = useState<SessionNotice>(initialSession.notice);
+  const [idleWarningSeconds, setIdleWarningSeconds] = useState<number | null>(null);
+
+  const lastActivityRef = useRef<number>(initialSession.lastActivityAt);
+  const lastStorageWriteRef = useRef<number>(0);
 
   const isAdmin = admin !== null;
 
+  const endAdminSession = useCallback((notice: SessionNotice) => {
+    setAdmin(null);
+    setSelectedAthleteKey(null);
+    setIdleWarningSeconds(null);
+    setSessionNotice(notice);
+    setFilter((prev) => ({ ...prev, onlyIncompleteDocs: false }));
+    clearStoredAdminSession();
+  }, []);
+
   const handleLoginSuccess = (account: AdminAccount) => {
+    const now = Date.now();
+    lastActivityRef.current = now;
+    lastStorageWriteRef.current = now;
     setAdmin(account);
     setLoginModalOpen(false);
-    try {
-      window.localStorage.setItem(ADMIN_SESSION_KEY, account.email);
-    } catch {
-      // Ignore storage errors
-    }
+    setSessionNotice(null);
+    setIdleWarningSeconds(null);
+    saveStoredAdminSession(account.email, now);
   };
 
   const handleLogout = () => {
-    setAdmin(null);
-    setSelectedAthleteKey(null);
-    setFilter((prev) => ({ ...prev, onlyIncompleteDocs: false }));
-    try {
-      window.localStorage.removeItem(ADMIN_SESSION_KEY);
-    } catch {
-      // Ignore storage errors
-    }
+    endAdminSession(null);
   };
+
+  const extendAdminSession = useCallback(() => {
+    if (!admin) return;
+    const now = Date.now();
+    lastActivityRef.current = now;
+    lastStorageWriteRef.current = now;
+    setIdleWarningSeconds(null);
+    saveStoredAdminSession(admin.email, now);
+  }, [admin]);
+
+  useEffect(() => {
+    if (!admin) return;
+
+    const recordActivity = () => {
+      const now = Date.now();
+      // If the tab already passed the idle deadline before this event arrived, expire immediately
+      if (now - lastActivityRef.current >= ADMIN_IDLE_TIMEOUT_MS) {
+        endAdminSession('idle');
+        return;
+      }
+      lastActivityRef.current = now;
+      setIdleWarningSeconds((prev) => (prev !== null ? null : prev));
+      if (now - lastStorageWriteRef.current >= ACTIVITY_STORAGE_THROTTLE_MS) {
+        lastStorageWriteRef.current = now;
+        saveStoredAdminSession(admin.email, now);
+      }
+    };
+
+    const checkTimeout = () => {
+      const elapsed = Date.now() - lastActivityRef.current;
+      if (elapsed >= ADMIN_IDLE_TIMEOUT_MS) {
+        endAdminSession('idle');
+        return;
+      }
+      const remaining = ADMIN_IDLE_TIMEOUT_MS - elapsed;
+      if (remaining <= ADMIN_WARNING_BEFORE_MS) {
+        setIdleWarningSeconds(Math.max(1, Math.ceil(remaining / 1000)));
+      } else {
+        setIdleWarningSeconds((prev) => (prev !== null ? null : prev));
+      }
+    };
+
+    const activityEvents: Array<keyof WindowEventMap> = [
+      'mousemove',
+      'mousedown',
+      'pointerdown',
+      'keydown',
+      'scroll',
+      'touchstart',
+      'click',
+    ];
+
+    for (const evt of activityEvents) {
+      window.addEventListener(evt, recordActivity, { passive: true });
+    }
+    window.addEventListener('focus', checkTimeout);
+    document.addEventListener('visibilitychange', checkTimeout);
+
+    const timer = window.setInterval(checkTimeout, 1000);
+    checkTimeout();
+
+    return () => {
+      window.clearInterval(timer);
+      for (const evt of activityEvents) {
+        window.removeEventListener(evt, recordActivity);
+      }
+      window.removeEventListener('focus', checkTimeout);
+      document.removeEventListener('visibilitychange', checkTimeout);
+    };
+  }, [admin, endAdminSession]);
 
   const stats = useMemo(() => computeSummaryStats(records), [records]);
   const provinceStats = useMemo(() => computeProvinceStats(records), [records]);
@@ -305,6 +481,60 @@ export default function App() {
 
       {/* Main content container */}
       <main className="relative z-10 mx-auto max-w-[1320px] px-4 py-7 sm:px-6 lg:px-8">
+        {/* Session expiry warning (last 60s before auto-logout) */}
+        {isAdmin && idleWarningSeconds !== null && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#F5C56A] bg-[#FFFBEB] px-4 py-3 text-[13px] text-[#92400E]">
+            <div className="flex items-center gap-2">
+              <Clock className="h-4 w-4 shrink-0 text-[#D97706]" />
+              <span>
+                Tidak ada aktivitas terdeteksi. Sesi admin akan berakhir otomatis dalam{' '}
+                <strong className="font-mono tabular-nums">{idleWarningSeconds} detik</strong>.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={extendAdminSession}
+              className="rounded-md bg-[#D97706] px-3 py-1 text-[12px] font-semibold text-white transition-colors hover:bg-[#B45309]"
+            >
+              Tetap Login
+            </button>
+          </div>
+        )}
+
+        {/* Auto-logout notice banner */}
+        {!isAdmin && sessionNotice && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#CFE0FA] bg-[#F1F6FE] px-4 py-3 text-[13px] text-[#0B3C91]">
+            <div className="flex items-center gap-2">
+              <Lock className="h-4 w-4 shrink-0 text-[#0A66FF]" />
+              <span>
+                {sessionNotice === 'idle'
+                  ? 'Sesi admin berakhir otomatis karena tidak ada aktivitas selama 15 menit. Silakan login kembali.'
+                  : 'Halaman dimuat ulang sehingga sesi admin diakhiri otomatis. Silakan login kembali.'}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSessionNotice(null);
+                  setLoginModalOpen(true);
+                }}
+                className="rounded-md bg-[#0A66FF] px-3 py-1 text-[12px] font-semibold text-white transition-colors hover:bg-[#0052CC]"
+              >
+                Login Kembali
+              </button>
+              <button
+                type="button"
+                aria-label="Tutup pemberitahuan"
+                onClick={() => setSessionNotice(null)}
+                className="rounded p-1 hover:bg-[#DCEAFF]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Live update diff notification */}
         {lastDiff && (
           <div className="mb-5 flex items-center justify-between gap-4 rounded-lg border border-[#BBD7FF] bg-[#EEF5FF] px-4 py-3 text-[13px] text-[#0B3C91]">
