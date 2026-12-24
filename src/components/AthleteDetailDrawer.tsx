@@ -236,9 +236,10 @@ export function AthleteDetailDrawer({
             >
               {record.name}
             </h2>
-            <p className="mt-1 text-[13px] text-[#475D7A]">
-              {record.province} · Baris #{record.rowNumber}
-            </p>
+            <div className="mt-1.5">
+              <p className="text-[11px] font-medium text-[#5B7291]">Cabang &amp; Nomor</p>
+              <p className="text-[13px] font-semibold text-[#0B1E3D]">{record.caborRaw}</p>
+            </div>
           </div>
           <button
             type="button"
@@ -255,8 +256,10 @@ export function AthleteDetailDrawer({
           {/* Core metadata */}
           <dl className="grid grid-cols-1 gap-x-4 gap-y-3.5 text-[13.5px] sm:grid-cols-2">
             <div className="sm:col-span-2">
-              <dt className="text-[11.5px] font-medium text-[#5B7291]">Cabang &amp; Nomor</dt>
-              <dd className="mt-0.5 font-semibold text-[#0B1E3D]">{record.caborRaw}</dd>
+              <dt className="text-[11.5px] font-medium text-[#5B7291]">Provinsi &amp; Baris</dt>
+              <dd className="mt-0.5 font-medium text-[#0B1E3D]">
+                {record.province} · Baris #{record.rowNumber}
+              </dd>
             </div>
             <div>
               <dt className="text-[11.5px] font-medium text-[#5B7291]">Tanggal Lahir</dt>
