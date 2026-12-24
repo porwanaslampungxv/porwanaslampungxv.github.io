@@ -5,6 +5,7 @@ import {
   DEFAULT_LOCAL_CSV_URL,
   isValidGoogleSheetInput,
   parseAthleteCsv,
+  toDirectGoogleSheetCsvUrl,
 } from '../utils/csvParser';
 import { computeRecordDiff } from '../utils/dataStats';
 
@@ -72,6 +73,7 @@ export function useSheetSync() {
   const localMetaRef = useRef<string>('');
   const activeRequestRef = useRef<number>(0);
   const spinTimerRef = useRef<number | null>(null);
+  const apiLocalInfoAvailableRef = useRef<boolean>(true);
 
   useEffect(() => {
     return () => {
@@ -124,28 +126,55 @@ export function useSheetSync() {
             );
           }
           const proxyUrl = `/api/sheet?url=${encodeURIComponent(targetConfig.sheetUrl.trim())}&t=${Date.now()}`;
-          const res = await fetch(proxyUrl, { cache: 'no-store' });
-          if (!res.ok) {
-            let errMsg = 'Gagal mengambil data dari Google Sheets.';
-            try {
-              const payload = (await res.json()) as { error?: string };
-              if (payload?.error) errMsg = payload.error;
-            } catch {
-              // fallback message
+          let text = '';
+          let fetched = false;
+
+          try {
+            const res = await fetch(proxyUrl, { cache: 'no-store' });
+            if (res.ok) {
+              text = await res.text();
+              fetched = true;
+            } else if (res.status !== 404 && res.status !== 405) {
+              let errMsg = 'Gagal mengambil data dari Google Sheets.';
+              try {
+                const payload = (await res.json()) as { error?: string };
+                if (payload?.error) errMsg = payload.error;
+              } catch {
+                // fallback message
+              }
+              throw new Error(errMsg);
             }
-            throw new Error(errMsg);
+          } catch (err) {
+            if (err instanceof Error && err.message.startsWith('Gagal mengambil')) throw err;
+            if (err instanceof Error && err.message.includes('Akses spreadsheet')) throw err;
+            if (err instanceof Error && err.message.includes('Hanya tautan')) throw err;
+            if (err instanceof Error && err.message.includes('Tautan mengembalikan')) throw err;
           }
-          const text = await res.text();
+
+          if (!fetched) {
+            // Static host fallback (e.g., GitHub Pages where /api/sheet does not exist)
+            const directUrl = toDirectGoogleSheetCsvUrl(targetConfig.sheetUrl);
+            const directRes = await fetch(directUrl, { cache: 'no-store' });
+            if (!directRes.ok) {
+              throw new Error(
+                'Gagal mengambil data langsung dari Google Sheets. Pastikan sheet sudah dipublikasikan ke web berformat CSV.'
+              );
+            }
+            text = await directRes.text();
+          }
+
           if (requestId !== activeRequestRef.current) return;
           applyCsvText(text, force);
         } else if (targetConfig.sourceType === 'local') {
           // Cheap check first when polling automatically to avoid re-downloading 1.2MB unnecessarily
-          if (silent && !force && recordsRef.current.length > 0) {
+          if (silent && !force && recordsRef.current.length > 0 && apiLocalInfoAvailableRef.current) {
             try {
               const metaRes = await fetch(`/api/local-sheet-info?t=${Date.now()}`, {
                 cache: 'no-store',
               });
-              if (metaRes.ok) {
+              if (metaRes.status === 404 || metaRes.status === 405) {
+                apiLocalInfoAvailableRef.current = false;
+              } else if (metaRes.ok) {
                 const meta = (await metaRes.json()) as { size?: number; modifiedAt?: string };
                 const metaKey = `${meta.size}:${meta.modifiedAt}`;
                 if (localMetaRef.current && metaKey === localMetaRef.current) {
@@ -156,7 +185,7 @@ export function useSheetSync() {
                 localMetaRef.current = metaKey;
               }
             } catch {
-              // Fallback to direct CSV fetch if info route isn't available
+              apiLocalInfoAvailableRef.current = false;
             }
           }
 
@@ -248,19 +277,40 @@ export function useSheetSync() {
       setError(null);
       try {
         const proxyUrl = `/api/sheet?url=${encodeURIComponent(trimmed)}&t=${Date.now()}`;
-        const res = await fetch(proxyUrl, { cache: 'no-store' });
-        if (!res.ok) {
-          let errMsg = 'Gagal menghubungkan ke Google Sheets.';
-          try {
-            const payload = (await res.json()) as { error?: string };
-            if (payload?.error) errMsg = payload.error;
-          } catch {
-            // ignore
+        let text = '';
+        let fetched = false;
+
+        try {
+          const res = await fetch(proxyUrl, { cache: 'no-store' });
+          if (res.ok) {
+            text = await res.text();
+            fetched = true;
+          } else if (res.status !== 404 && res.status !== 405) {
+            let errMsg = 'Gagal menghubungkan ke Google Sheets.';
+            try {
+              const payload = (await res.json()) as { error?: string };
+              if (payload?.error) errMsg = payload.error;
+            } catch {
+              // ignore
+            }
+            setError(errMsg);
+            return { ok: false, error: errMsg };
           }
-          setError(errMsg);
-          return { ok: false, error: errMsg };
+        } catch {
+          // Static hosting fallback below
         }
-        const text = await res.text();
+
+        if (!fetched) {
+          const directUrl = toDirectGoogleSheetCsvUrl(trimmed);
+          const directRes = await fetch(directUrl, { cache: 'no-store' });
+          if (!directRes.ok) {
+            const errMsg =
+              'Gagal membaca langsung dari Google Sheets. Pastikan izin berbagi dibuka atau gunakan tautan Publikasikan ke Web (CSV).';
+            setError(errMsg);
+            return { ok: false, error: errMsg };
+          }
+          text = await directRes.text();
+        }
         const parsed = parseAthleteCsv(text);
         const diff = computeRecordDiff(recordsRef.current, parsed);
         recordsRef.current = parsed;

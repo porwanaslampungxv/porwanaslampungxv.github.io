@@ -1,7 +1,7 @@
 import { AthleteRecord, NormalizedStatus } from '../types';
 
 export const DEFAULT_LOCAL_CSV_URL =
-  '/assets/aistudio/Formulir_Pendaftaran_Atlet_PORWANAS_XV_Lampung_2027__Jawaban__e0625e14';
+  './assets/aistudio/Formulir_Pendaftaran_Atlet_PORWANAS_XV_Lampung_2027__Jawaban__e0625e14';
 
 export const DEFAULT_LOCAL_CSV_LABEL =
   'Formulir Pendaftaran Atlet PORWANAS XV Lampung 2027 (Jawaban)';
@@ -283,6 +283,38 @@ export function parseAthleteCsv(csvText: string): AthleteRecord[] {
   }
 
   return records;
+}
+
+export function toDirectGoogleSheetCsvUrl(rawUrl: string): string {
+  const parsed = new URL(rawUrl.trim());
+  const pubMatch = parsed.pathname.match(/\/spreadsheets\/d\/e\/([a-zA-Z0-9_-]+)/);
+  if (parsed.hostname === 'docs.google.com' && pubMatch) {
+    const out = new URL(`https://docs.google.com/spreadsheets/d/e/${pubMatch[1]}/pub`);
+    out.searchParams.set('output', 'csv');
+    const gid = parsed.searchParams.get('gid');
+    if (gid && /^\d+$/.test(gid)) {
+      out.searchParams.set('single', 'true');
+      out.searchParams.set('gid', gid);
+    }
+    return out.toString();
+  }
+
+  const idMatch = parsed.pathname.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);
+  if (parsed.hostname === 'docs.google.com' && idMatch) {
+    let gid = parsed.searchParams.get('gid') || '';
+    if (!gid && parsed.hash) {
+      const hashMatch = parsed.hash.match(/gid=(\d+)/);
+      if (hashMatch) gid = hashMatch[1];
+    }
+    const out = new URL(`https://docs.google.com/spreadsheets/d/${idMatch[1]}/gviz/tq`);
+    out.searchParams.set('tqx', 'out:csv');
+    if (gid && /^\d+$/.test(gid)) {
+      out.searchParams.set('gid', gid);
+    }
+    return out.toString();
+  }
+
+  return parsed.toString();
 }
 
 export function isValidGoogleSheetInput(url: string): boolean {

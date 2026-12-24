@@ -158,7 +158,7 @@ export default function App() {
             className="flex shrink-0 items-center gap-3 text-left whitespace-nowrap"
           >
             <img
-              src="/assets/logo.png"
+              src="./assets/logo.png"
               alt="Logo PORWANAS XV Lampung 2027"
               className="h-9 w-9 shrink-0 rounded-md object-contain"
             />
