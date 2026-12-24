@@ -25,6 +25,7 @@ import {
 import { StatusIndicator } from './StatusIndicator';
 
 interface AthletesTableViewProps {
+  isAdmin: boolean;
   records: AthleteRecord[];
   provinces: string[];
   cabors: string[];
@@ -50,6 +51,7 @@ const STATUS_ORDER: Record<NormalizedStatus, number> = {
 };
 
 export function AthletesTableView({
+  isAdmin,
   records,
   provinces,
   cabors,
@@ -78,14 +80,16 @@ export function AthletesTableView({
       if (filter.province && r.province !== filter.province) return false;
       if (filter.cabor && r.caborMain !== filter.cabor) return false;
       if (filter.caborDetail && r.caborRaw !== filter.caborDetail) return false;
-      if (filter.onlyIncompleteDocs && r.docsCount === 5) return false;
+      if (isAdmin && filter.onlyIncompleteDocs && r.docsCount === 5) return false;
       if (q) {
-        const hay = `${r.name} ${r.email} ${r.idAtlet} ${r.province} ${r.caborRaw} ${r.notes}`.toLowerCase();
+        const hay = isAdmin
+          ? `${r.name} ${r.email} ${r.idAtlet} ${r.province} ${r.caborRaw} ${r.notes}`.toLowerCase()
+          : `${r.name} ${r.idAtlet} ${r.province} ${r.caborRaw}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [records, filter]);
+  }, [records, filter, isAdmin]);
 
   const sortedRecords = useMemo(() => {
     const copy = [...filteredRecords];
@@ -181,7 +185,9 @@ export function AthletesTableView({
             </span>{' '}
             dari{' '}
             <span className="font-mono tabular-nums">{formatIndonesianNumber(records.length)}</span>{' '}
-            entri pendaftaran. Klik baris untuk melihat berkas lengkap.
+            {isAdmin
+              ? 'entri pendaftaran. Klik baris untuk melihat berkas lengkap.'
+              : 'entri pendaftaran.'}
           </p>
         </div>
 
@@ -196,15 +202,17 @@ export function AthletesTableView({
               Reset Filter
             </button>
           )}
-          <button
-            type="button"
-            onClick={handleExport}
-            disabled={sortedRecords.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-md bg-gradient-to-r from-[#0046B8] to-[#0A66FF] px-3.5 py-2 text-[12.5px] font-semibold whitespace-nowrap text-white shadow-sm shadow-[#0A66FF]/20 transition-opacity hover:opacity-95 disabled:opacity-50"
-          >
-            <Download className="h-3.5 w-3.5" />
-            Ekspor CSV
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={handleExport}
+              disabled={sortedRecords.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-md bg-gradient-to-r from-[#0046B8] to-[#0A66FF] px-3.5 py-2 text-[12.5px] font-semibold whitespace-nowrap text-white shadow-sm shadow-[#0A66FF]/20 transition-opacity hover:opacity-95 disabled:opacity-50"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Ekspor CSV
+            </button>
+          )}
         </div>
       </div>
 
@@ -217,7 +225,11 @@ export function AthletesTableView({
               type="text"
               value={filter.search}
               onChange={(e) => onChangeFilter({ ...filter, search: e.target.value })}
-              placeholder="Cari nama atlet, email, ID atlet, provinsi, cabor, atau keterangan..."
+              placeholder={
+                isAdmin
+                  ? 'Cari nama atlet, email, ID atlet, provinsi, cabor, atau keterangan...'
+                  : 'Cari nama atlet, ID atlet, provinsi, atau cabor...'
+              }
               className="w-full rounded-md border border-[#CFE0FA] bg-[#F6FAFF] py-2 pr-9 pl-9 text-[13.5px] text-[#0B1E3D] placeholder:text-[#7892B5] focus:border-[#0A66FF] focus:bg-white focus:outline-none"
             />
             {filter.search && (
@@ -295,17 +307,19 @@ export function AthletesTableView({
                 <X className="h-3.5 w-3.5" />
               </button>
             )}
-            <label className="inline-flex cursor-pointer items-center gap-2 select-none">
-              <input
-                type="checkbox"
-                checked={filter.onlyIncompleteDocs}
-                onChange={(e) =>
-                  onChangeFilter({ ...filter, onlyIncompleteDocs: e.target.checked })
-                }
-                className="h-3.5 w-3.5 rounded border-[#BFD5F5] accent-[#0A66FF]"
-              />
-              Hanya berkas belum lengkap (&lt;5)
-            </label>
+            {isAdmin && (
+              <label className="inline-flex cursor-pointer items-center gap-2 select-none">
+                <input
+                  type="checkbox"
+                  checked={filter.onlyIncompleteDocs}
+                  onChange={(e) =>
+                    onChangeFilter({ ...filter, onlyIncompleteDocs: e.target.checked })
+                  }
+                  className="h-3.5 w-3.5 rounded border-[#BFD5F5] accent-[#0A66FF]"
+                />
+                Hanya berkas belum lengkap (&lt;5)
+              </label>
+            )}
           </div>
         </div>
       </div>
@@ -352,8 +366,8 @@ export function AthletesTableView({
                     Cabang &amp; Nomor {renderSortIcon('cabor')}
                   </button>
                 </th>
-                <th className="px-3 py-2.5 whitespace-nowrap">Tgl Lahir</th>
-                <th className="px-3 py-2.5 text-right whitespace-nowrap">Berkas</th>
+                {isAdmin && <th className="px-3 py-2.5 whitespace-nowrap">Tgl Lahir</th>}
+                {isAdmin && <th className="px-3 py-2.5 text-right whitespace-nowrap">Berkas</th>}
                 <th className="px-3 py-2.5 whitespace-nowrap">
                   <button
                     type="button"
@@ -377,7 +391,7 @@ export function AthletesTableView({
             <tbody className="divide-y divide-[#EDF3FC]">
               {pageRows.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-6 py-14 text-center">
+                  <td colSpan={isAdmin ? 8 : 6} className="px-6 py-14 text-center">
                     <p className="text-[14px] font-semibold text-[#0B1E3D]">
                       Tidak ada data atlet yang cocok dengan filter
                     </p>
@@ -400,14 +414,20 @@ export function AthletesTableView({
                 pageRows.map((row) => (
                   <tr
                     key={row.key}
-                    onClick={() => onSelectAthlete(row)}
-                    className="cursor-pointer transition-colors hover:bg-[#F1F6FE]"
+                    onClick={isAdmin ? () => onSelectAthlete(row) : undefined}
+                    className={
+                      isAdmin
+                        ? 'cursor-pointer transition-colors hover:bg-[#F1F6FE]'
+                        : 'transition-colors hover:bg-[#F7FAFF]'
+                    }
                   >
                     <td className="py-2.5 pr-3 pl-4">
                       <div className="font-semibold text-[#0B1E3D]">{row.name}</div>
-                      <div className="max-w-[200px] truncate text-[11.5px] text-[#5B7291]">
-                        {row.email || '—'}
-                      </div>
+                      {isAdmin && (
+                        <div className="max-w-[200px] truncate text-[11.5px] text-[#5B7291]">
+                          {row.email || '—'}
+                        </div>
+                      )}
                     </td>
                     <td className="px-3 py-2.5 font-mono text-[12px] whitespace-nowrap text-[#0052CC] tabular-nums">
                       {row.idAtlet || '—'}
@@ -417,16 +437,20 @@ export function AthletesTableView({
                       <div className="font-medium text-[#0B1E3D]">{row.caborMain}</div>
                       <div className="truncate text-[12px] text-[#475D7A]">{row.caborDetail}</div>
                     </td>
-                    <td className="px-3 py-2.5 font-mono text-[12px] whitespace-nowrap text-[#29405E] tabular-nums">
-                      {row.birthDateDisplay}
-                    </td>
-                    <td
-                      className={`px-3 py-2.5 text-right font-mono text-[12px] whitespace-nowrap tabular-nums ${
-                        row.docsCount < 5 ? 'font-semibold text-[#D97706]' : 'text-[#29405E]'
-                      }`}
-                    >
-                      {row.docsCount}/5
-                    </td>
+                    {isAdmin && (
+                      <td className="px-3 py-2.5 font-mono text-[12px] whitespace-nowrap text-[#29405E] tabular-nums">
+                        {row.birthDateDisplay}
+                      </td>
+                    )}
+                    {isAdmin && (
+                      <td
+                        className={`px-3 py-2.5 text-right font-mono text-[12px] whitespace-nowrap tabular-nums ${
+                          row.docsCount < 5 ? 'font-semibold text-[#D97706]' : 'text-[#29405E]'
+                        }`}
+                      >
+                        {row.docsCount}/5
+                      </td>
+                    )}
                     <td className="px-3 py-2.5 whitespace-nowrap">
                       <StatusIndicator status={row.status} compact />
                     </td>

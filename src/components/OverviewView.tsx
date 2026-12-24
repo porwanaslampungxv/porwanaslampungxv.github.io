@@ -15,6 +15,7 @@ import {
 import { StatusIndicator } from './StatusIndicator';
 
 interface OverviewViewProps {
+  isAdmin: boolean;
   stats: SummaryStats;
   provinceStats: ProvinceStat[];
   caborStats: CaborStat[];
@@ -29,6 +30,7 @@ interface OverviewViewProps {
 }
 
 export function OverviewView({
+  isAdmin,
   stats,
   provinceStats,
   caborStats,
@@ -125,7 +127,9 @@ export function OverviewView({
             {formatIndonesianNumber(stats.totalEntries)}
           </div>
           <div className="mt-2 text-[12px] font-medium text-[#0052CC] group-hover:underline">
-            {formatIndonesianNumber(stats.completeDocsCount)} berkas lengkap ({docsCompletePct}%)
+            {isAdmin
+              ? `${formatIndonesianNumber(stats.completeDocsCount)} berkas lengkap (${docsCompletePct}%)`
+              : 'Seluruh entri terdaftar'}
           </div>
         </button>
 
@@ -140,7 +144,9 @@ export function OverviewView({
             {formatIndonesianNumber(stats.uniqueAthletes)}
           </div>
           <div className="mt-2 text-[12px] text-[#475D7A]">
-            Dari {formatIndonesianNumber(stats.uniqueEmails)} email pendaftar
+            {isAdmin
+              ? `Dari ${formatIndonesianNumber(stats.uniqueEmails)} email pendaftar`
+              : 'Terhitung unik per provinsi'}
           </div>
         </button>
 
@@ -405,14 +411,17 @@ export function OverviewView({
                 <th className="px-4 py-2.5 whitespace-nowrap">Nama Atlet</th>
                 <th className="px-4 py-2.5 whitespace-nowrap">Provinsi</th>
                 <th className="px-4 py-2.5 whitespace-nowrap">Cabor &amp; Nomor</th>
-                <th className="px-4 py-2.5 text-right whitespace-nowrap">Berkas</th>
+                {isAdmin && <th className="px-4 py-2.5 text-right whitespace-nowrap">Berkas</th>}
                 <th className="px-6 py-2.5 whitespace-nowrap">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EDF3FC]">
               {displayedRecent.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-6 py-10 text-center text-[13.5px] text-[#475D7A]">
+                  <td
+                    colSpan={isAdmin ? 6 : 5}
+                    className="px-6 py-10 text-center text-[13.5px] text-[#475D7A]"
+                  >
                     Belum ada data pada kategori ini.
                   </td>
                 </tr>
@@ -420,8 +429,12 @@ export function OverviewView({
                 displayedRecent.map((row) => (
                   <tr
                     key={row.key}
-                    onClick={() => onSelectAthlete(row)}
-                    className="cursor-pointer transition-colors hover:bg-[#F1F6FE]"
+                    onClick={isAdmin ? () => onSelectAthlete(row) : undefined}
+                    className={
+                      isAdmin
+                        ? 'cursor-pointer transition-colors hover:bg-[#F1F6FE]'
+                        : 'transition-colors hover:bg-[#F7FAFF]'
+                    }
                   >
                     <td className="px-6 py-2.5 font-mono text-[12px] whitespace-nowrap text-[#475D7A] tabular-nums">
                       {formatCompactTimestamp(row.timestampRaw)}
@@ -441,9 +454,11 @@ export function OverviewView({
                         <span className="text-[#475D7A]"> · {row.caborDetail}</span>
                       )}
                     </td>
-                    <td className="px-4 py-2.5 text-right font-mono text-[12.5px] whitespace-nowrap text-[#29405E] tabular-nums">
-                      {row.docsCount}/5
-                    </td>
+                    {isAdmin && (
+                      <td className="px-4 py-2.5 text-right font-mono text-[12.5px] whitespace-nowrap text-[#29405E] tabular-nums">
+                        {row.docsCount}/5
+                      </td>
+                    )}
                     <td className="px-6 py-2.5 whitespace-nowrap">
                       <StatusIndicator status={row.status} compact />
                     </td>

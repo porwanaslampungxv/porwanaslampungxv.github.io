@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
-import { AlertCircle, CheckCircle2, RefreshCw, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Lock, LogOut, RefreshCw, ShieldCheck, X } from 'lucide-react';
 import { AthleteDetailDrawer } from './components/AthleteDetailDrawer';
 import { AthletesTableView } from './components/AthletesTableView';
 import { CaborView } from './components/CaborView';
+import { LoginModal } from './components/LoginModal';
 import { OverviewView } from './components/OverviewView';
 import { ProvincesView } from './components/ProvincesView';
+import { AdminAccount, findAdminByEmail } from './config/admins';
 import { useSheetSync } from './hooks/useSheetSync';
 import { AthleteRecord, DashboardFilter, NavView, NormalizedStatus } from './types';
 import { formatSyncClock } from './utils/csvParser';
@@ -13,6 +15,19 @@ import {
   computeProvinceStats,
   computeSummaryStats,
 } from './utils/dataStats';
+
+const ADMIN_SESSION_KEY = 'porwanas_xv_admin_session_v1';
+
+function loadSavedAdmin(): AdminAccount | null {
+  try {
+    const email = window.localStorage.getItem(ADMIN_SESSION_KEY);
+    if (!email) return null;
+    // Re-validate against ADMIN_ACCOUNTS so removing an admin in code immediately ends their session
+    return findAdminByEmail(email);
+  } catch {
+    return null;
+  }
+}
 
 const INITIAL_FILTER: DashboardFilter = {
   search: '',
@@ -46,6 +61,31 @@ export default function App() {
   const [view, setView] = useState<NavView>('ringkasan');
   const [filter, setFilter] = useState<DashboardFilter>(INITIAL_FILTER);
   const [selectedAthleteKey, setSelectedAthleteKey] = useState<string | null>(null);
+  const [admin, setAdmin] = useState<AdminAccount | null>(() => loadSavedAdmin());
+  const [loginModalOpen, setLoginModalOpen] = useState(false);
+
+  const isAdmin = admin !== null;
+
+  const handleLoginSuccess = (account: AdminAccount) => {
+    setAdmin(account);
+    setLoginModalOpen(false);
+    try {
+      window.localStorage.setItem(ADMIN_SESSION_KEY, account.email);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const handleLogout = () => {
+    setAdmin(null);
+    setSelectedAthleteKey(null);
+    setFilter((prev) => ({ ...prev, onlyIncompleteDocs: false }));
+    try {
+      window.localStorage.removeItem(ADMIN_SESSION_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
   const stats = useMemo(() => computeSummaryStats(records), [records]);
   const provinceStats = useMemo(() => computeProvinceStats(records), [records]);
@@ -91,6 +131,7 @@ export default function App() {
   };
 
   const handleSelectAthlete = (record: AthleteRecord) => {
+    if (!isAdmin) return;
     setSelectedAthleteKey(record.key);
   };
 
@@ -189,28 +230,52 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: Sync icon ONLY animates while syncing (auto every 30s or clicked to refresh) */}
-          <button
-            type="button"
-            disabled={isSyncing}
-            onClick={() => void refreshNow()}
-            aria-label={isSyncing ? 'Sedang menyinkronkan data' : 'Perbarui data sekarang'}
-            title={
-              isSyncing
-                ? 'Sedang menyinkronkan data...'
-                : 'Tersinkronisasi otomatis setiap 30 detik (klik untuk perbarui sekarang)'
-            }
-            className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border transition-colors ${
-              isSyncing
-                ? 'border-[#0A66FF] bg-[#EBF3FF] text-[#0A66FF]'
-                : 'border-[#CFE0FA] bg-white text-[#0052CC] hover:border-[#0A66FF] hover:bg-[#F1F6FE]'
-            }`}
-          >
-            <RefreshCw
-              className={`h-4 w-4 ${isSyncing ? 'animate-spin' : ''}`}
-              strokeWidth={2.2}
-            />
-          </button>
+          {/* Zone 3: Sync icon + Admin Login / Logout control */}
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              disabled={isSyncing}
+              onClick={() => void refreshNow()}
+              aria-label={isSyncing ? 'Sedang menyinkronkan data' : 'Perbarui data sekarang'}
+              title={
+                isSyncing
+                  ? 'Sedang menyinkronkan data...'
+                  : 'Tersinkronisasi otomatis setiap 30 detik (klik untuk perbarui sekarang)'
+              }
+              className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border transition-colors ${
+                isSyncing
+                  ? 'border-[#0A66FF] bg-[#EBF3FF] text-[#0A66FF]'
+                  : 'border-[#CFE0FA] bg-white text-[#0052CC] hover:border-[#0A66FF] hover:bg-[#F1F6FE]'
+              }`}
+            >
+              <RefreshCw
+                className={`h-4 w-4 ${isSyncing ? 'animate-spin' : ''}`}
+                strokeWidth={2.2}
+              />
+            </button>
+
+            {isAdmin ? (
+              <button
+                type="button"
+                onClick={handleLogout}
+                title={`Masuk sebagai ${admin.email} — klik untuk keluar`}
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-[#BBD7FF] bg-[#EEF5FF] px-3 text-[12.5px] font-semibold whitespace-nowrap text-[#0046B8] transition-colors hover:border-[#DC2626]/40 hover:bg-[#FFF5F5] hover:text-[#DC2626]"
+              >
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0" strokeWidth={2.2} />
+                <span className="hidden sm:inline">Admin</span>
+                <LogOut className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setLoginModalOpen(true)}
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md bg-gradient-to-r from-[#0046B8] to-[#0A66FF] px-3 text-[12.5px] font-semibold whitespace-nowrap text-white shadow-sm shadow-[#0A66FF]/20 transition-opacity hover:opacity-95"
+              >
+                <Lock className="h-3.5 w-3.5 shrink-0" strokeWidth={2.2} />
+                <span className="hidden sm:inline">Login Admin</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Mobile navigation row */}
@@ -301,6 +366,7 @@ export default function App() {
           </div>
         ) : view === 'ringkasan' ? (
           <OverviewView
+            isAdmin={isAdmin}
             stats={stats}
             provinceStats={provinceStats}
             caborStats={caborStats}
@@ -315,6 +381,7 @@ export default function App() {
           />
         ) : view === 'atlet' ? (
           <AthletesTableView
+            isAdmin={isAdmin}
             records={records}
             provinces={provinceNames}
             cabors={caborNames}
@@ -342,11 +409,19 @@ export default function App() {
         </div>
       </footer>
 
-      <AthleteDetailDrawer
-        record={selectedAthlete}
-        relatedEntries={relatedEntries}
-        onClose={() => setSelectedAthleteKey(null)}
-        onSelectRelated={handleSelectAthlete}
+      {isAdmin && (
+        <AthleteDetailDrawer
+          record={selectedAthlete}
+          relatedEntries={relatedEntries}
+          onClose={() => setSelectedAthleteKey(null)}
+          onSelectRelated={handleSelectAthlete}
+        />
+      )}
+
+      <LoginModal
+        isOpen={loginModalOpen}
+        onClose={() => setLoginModalOpen(false)}
+        onSuccess={handleLoginSuccess}
       />
     </div>
   );
