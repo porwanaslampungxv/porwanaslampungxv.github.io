@@ -30,7 +30,51 @@ interface IdCardState {
   downloadUrl?: string;
 }
 
+interface IdCardIndexFile {
+  updatedAt?: string;
+  items?: Record<string, { fileId?: string; fileName?: string }>;
+}
+
+const DRIVE_FILE_ID_RE = /^[a-zA-Z0-9_-]{10,120}$/;
 const idCardCache = new Map<string, IdCardState>();
+let apiUnavailable =
+  typeof window !== 'undefined' && window.location.hostname.toLowerCase().endsWith('.github.io');
+let staticIndexCache: Record<string, { fileId?: string; fileName?: string }> | null = null;
+let staticIndexPromise: Promise<Record<string, { fileId?: string; fileName?: string }>> | null = null;
+
+function buildFoundIdCardState(fileId: string, fileName: string): IdCardState {
+  return {
+    status: 'found',
+    fileName,
+    viewUrl: `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/view`,
+    previewUrl: `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/preview`,
+    downloadUrl: `https://drive.google.com/uc?export=download&id=${encodeURIComponent(fileId)}`,
+  };
+}
+
+async function fetchStaticIdCardIndex(
+  forceRefresh = false
+): Promise<Record<string, { fileId?: string; fileName?: string }>> {
+  if (!forceRefresh && staticIndexCache) return staticIndexCache;
+  if (!forceRefresh && staticIndexPromise) return staticIndexPromise;
+
+  const url = forceRefresh ? `./data/idcards.json?t=${Date.now()}` : './data/idcards.json';
+  const req = fetch(url, { cache: forceRefresh ? 'no-store' : 'default' })
+    .then(async (res) => {
+      if (!res.ok) return {};
+      const data = (await res.json()) as IdCardIndexFile;
+      const items = data && typeof data.items === 'object' && data.items ? data.items : {};
+      staticIndexCache = items;
+      return items;
+    })
+    .catch(() => ({}))
+    .finally(() => {
+      if (!forceRefresh) staticIndexPromise = null;
+    });
+
+  if (!forceRefresh) staticIndexPromise = req;
+  return req;
+}
 
 export function AthleteDetailDrawer({
   record,
@@ -68,44 +112,78 @@ export function AthleteDetailDrawer({
     let cancelled = false;
     setIdCard({ status: 'loading' });
 
-    fetch(`/api/drive-idcard?folderId=${encodeURIComponent(folderId)}`, {
-      cache: 'no-store',
-    })
-      .then(async (res) => {
-        if (!res.ok) {
-          throw new Error('api-unavailable');
-        }
-        const data = (await res.json()) as {
-          found?: boolean;
-          fileName?: string;
-          viewUrl?: string;
-          previewUrl?: string;
-          downloadUrl?: string;
-        };
-        if (cancelled) return;
-        if (data.found && data.viewUrl && data.previewUrl) {
-          const resolved: IdCardState = {
-            status: 'found',
-            fileName: data.fileName || `ID_CARD_${record.name}.pdf`,
-            viewUrl: data.viewUrl,
-            previewUrl: data.previewUrl,
-            downloadUrl: data.downloadUrl,
+    const resolveFromStaticIndex = async (): Promise<boolean> => {
+      let items = await fetchStaticIdCardIndex(false);
+      let entry = items[folderId];
+      if (!entry) {
+        // Re-fetch once without cache in case a scheduled GitHub Actions build just updated idcards.json
+        items = await fetchStaticIdCardIndex(true);
+        entry = items[folderId];
+      }
+      if (cancelled) return true;
+      if (entry && typeof entry.fileId === 'string' && DRIVE_FILE_ID_RE.test(entry.fileId)) {
+        const resolved = buildFoundIdCardState(
+          entry.fileId,
+          entry.fileName?.trim() || `ID_CARD_${record.name}.pdf`
+        );
+        idCardCache.set(folderId, resolved);
+        setIdCard(resolved);
+        return true;
+      }
+      return false;
+    };
+
+    const runLookup = async () => {
+      if (!apiUnavailable) {
+        try {
+          const res = await fetch(`/api/drive-idcard?folderId=${encodeURIComponent(folderId)}`, {
+            cache: 'no-store',
+          });
+          if (!res.ok) {
+            throw new Error('api-unavailable');
+          }
+          const contentType = res.headers.get('content-type') || '';
+          if (!contentType.includes('application/json')) {
+            throw new Error('api-not-json');
+          }
+          const data = (await res.json()) as {
+            found?: boolean;
+            fileId?: string;
+            fileName?: string;
+            viewUrl?: string;
+            previewUrl?: string;
+            downloadUrl?: string;
           };
-          idCardCache.set(folderId, resolved);
-          setIdCard(resolved);
-        } else {
-          const notFound: IdCardState = { status: 'not_found' };
-          setIdCard(notFound);
+          if (cancelled) return;
+          if (data.found && data.viewUrl && data.previewUrl) {
+            const resolved: IdCardState = {
+              status: 'found',
+              fileName: data.fileName || `ID_CARD_${record.name}.pdf`,
+              viewUrl: data.viewUrl,
+              previewUrl: data.previewUrl,
+              downloadUrl: data.downloadUrl,
+            };
+            idCardCache.set(folderId, resolved);
+            setIdCard(resolved);
+            return;
+          }
+          setIdCard({ status: 'not_found' });
+          return;
+        } catch {
+          apiUnavailable = true;
         }
-      })
-      .catch(() => {
-        if (cancelled) return;
-        // Static hosting fallback (e.g., GitHub Pages where /api/drive-idcard does not exist)
+      }
+
+      const foundInStatic = await resolveFromStaticIndex();
+      if (!cancelled && !foundInStatic) {
         setIdCard({
           status: 'fallback',
           fileName: `ID_CARD_${record.name}.pdf`,
         });
-      });
+      }
+    };
+
+    void runLookup();
 
     return () => {
       cancelled = true;
