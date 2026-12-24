@@ -1,0 +1,6 @@
+{
+  "name": "Data Atlet PORWANAS XV Lampung 2027",
+  "description": "Dasbor pendaftaran atlet PORWANAS XV Lampung 2027 yang tersinkronisasi langsung dengan spreadsheet sumber.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
