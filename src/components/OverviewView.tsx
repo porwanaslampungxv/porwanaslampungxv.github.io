@@ -133,22 +133,15 @@ export function OverviewView({
           </div>
         </button>
 
-        <button
-          type="button"
-          onClick={() => onFilterByStatus('Semua')}
-          className="group relative border-l border-[#DCE8FA] p-5 text-left transition-colors hover:bg-[#F3F8FF] lg:border-l-0"
-        >
-          <span className="absolute inset-x-0 top-0 h-[2px] scale-x-0 bg-gradient-to-r from-[#0052CC] to-[#00B2FF] transition-transform group-hover:scale-x-100" />
-          <div className="text-[12px] font-semibold text-[#475D7A]">Atlet Unik</div>
+        <div className="relative border-l border-[#DCE8FA] p-5 text-left lg:border-l-0">
+          <div className="text-[12px] font-semibold text-[#475D7A]">Total Atlet</div>
           <div className="mt-2 font-mono text-[26px] leading-none font-semibold tracking-[-0.02em] text-[#0052CC] tabular-nums">
             {formatIndonesianNumber(stats.uniqueAthletes)}
           </div>
           <div className="mt-2 text-[12px] text-[#475D7A]">
-            {isAdmin
-              ? `Dari ${formatIndonesianNumber(stats.uniqueEmails)} email pendaftar`
-              : 'Terhitung unik per provinsi'}
+            {`Dari ${formatIndonesianNumber(stats.uniqueEmails)} email pendaftar`}
           </div>
-        </button>
+        </div>
 
         <button
           type="button"

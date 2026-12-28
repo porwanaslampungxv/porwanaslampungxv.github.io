@@ -53,7 +53,7 @@ export function ProvincesView({ provinceStats, onSelectProvince }: ProvincesView
                 <th className="px-3 py-2.5 whitespace-nowrap">Provinsi</th>
                 <th className="w-[220px] px-3 py-2.5 whitespace-nowrap">Proporsi</th>
                 <th className="px-3 py-2.5 text-right whitespace-nowrap">Total Entri</th>
-                <th className="px-3 py-2.5 text-right whitespace-nowrap">Atlet Unik</th>
+                <th className="px-3 py-2.5 text-right whitespace-nowrap">Total Atlet</th>
                 <th className="px-3 py-2.5 text-right whitespace-nowrap">Cabor</th>
                 <th className="px-3 py-2.5 text-right whitespace-nowrap text-[#059669]">
                   Terverifikasi

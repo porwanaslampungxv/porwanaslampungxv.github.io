@@ -72,7 +72,7 @@ export function CaborView({ caborStats, onSelectCabor }: CaborViewProps) {
                       </span>
                     </div>
                     <div>
-                      <span className="block text-[11px] text-[#5B7291]">Atlet Unik</span>
+                      <span className="block text-[11px] text-[#5B7291]">Total Atlet</span>
                       <span className="font-mono text-[14px] font-medium text-[#0052CC]">
                         {formatIndonesianNumber(item.uniqueAthletes)}
                       </span>
