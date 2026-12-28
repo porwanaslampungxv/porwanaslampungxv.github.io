@@ -400,7 +400,7 @@ export function OverviewView({
           <table className="w-full border-collapse text-left text-[13.5px]">
             <thead>
               <tr className="border-b border-[#E3ECFA] bg-[#F6FAFF] text-[12px] font-semibold text-[#475D7A]">
-                <th className="px-6 py-2.5 whitespace-nowrap">Cap Waktu</th>
+                <th className="px-6 py-2.5 whitespace-nowrap">Waktu Entri</th>
                 <th className="px-4 py-2.5 whitespace-nowrap">Nama Atlet</th>
                 <th className="px-4 py-2.5 whitespace-nowrap">Provinsi</th>
                 <th className="px-4 py-2.5 whitespace-nowrap">Cabor &amp; Nomor</th>

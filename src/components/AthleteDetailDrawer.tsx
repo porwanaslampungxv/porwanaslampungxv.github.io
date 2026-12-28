@@ -273,7 +273,7 @@ export function AthleteDetailDrawer({
               </dd>
             </div>
             <div>
-              <dt className="text-[11.5px] font-medium text-[#5B7291]">Cap Waktu Masuk</dt>
+              <dt className="text-[11.5px] font-medium text-[#5B7291]">Waktu Entri</dt>
               <dd className="mt-0.5 font-mono text-[13px] text-[#0B1E3D] tabular-nums">
                 {formatCompactTimestamp(record.timestampRaw)}
               </dd>

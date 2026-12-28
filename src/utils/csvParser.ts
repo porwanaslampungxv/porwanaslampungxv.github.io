@@ -8,7 +8,7 @@ export const DEFAULT_LOCAL_CSV_URL =
   './assets/aistudio/Formulir_Pendaftaran_Atlet_PORWANAS_XV_Lampung_2027__Jawaban__e0625e14';
 
 export const DEFAULT_LOCAL_CSV_LABEL =
-  'Google Sheets · Formulir Pendaftaran Atlet PORWANAS XV Lampung 2027';
+  'Formulir Pendaftaran Atlet PORWANAS XV Lampung 2027';
 
 /**
  * RFC 4180 CSV parser handling BOM, CRLF/LF, escaped double quotes,
@@ -367,7 +367,7 @@ function escapeCsvCell(value: string): string {
 
 export function buildExportCsv(records: AthleteRecord[]): string {
   const header = [
-    'Cap waktu',
+    'Waktu Entri',
     'Alamat Email',
     'Nama Atlet',
     'Tanggal Lahir',

@@ -383,7 +383,7 @@ export function AthletesTableView({
                     onClick={() => toggleSort('timestamp')}
                     className="inline-flex items-center gap-1 hover:text-[#0B1E3D]"
                   >
-                    Cap Waktu {renderSortIcon('timestamp')}
+                    Waktu Entri {renderSortIcon('timestamp')}
                   </button>
                 </th>
               </tr>
