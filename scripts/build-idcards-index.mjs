@@ -15,6 +15,9 @@ const FALLBACK_CSV_PATH = path.join(
 
 const SHEET_ID = '1Pe4NSMt9nOb3Y97NI_dfX2lIZOqTGhKdaqG_Qb9NCvg';
 const SHEET_CSV_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv`;
+const OFFICIAL_SHEET_ID = '1JSztfLeWHTjlM1wSEXNaEcd64E5qi8CraPA83PR_NqU';
+const OFFICIAL_SHEET_GID = '1003141563';
+const OFFICIAL_SHEET_CSV_URL = `https://docs.google.com/spreadsheets/d/${OFFICIAL_SHEET_ID}/export?format=csv&gid=${OFFICIAL_SHEET_GID}`;
 const DRIVE_ID_RE = /^[a-zA-Z0-9_-]{10,120}$/;
 const CONCURRENCY = 6;
 const FETCH_TIMEOUT_MS = 10_000;
@@ -195,19 +198,41 @@ async function main() {
     return;
   }
 
-  const headers = rows[0].map((h) => h.trim().toLowerCase().replace(/\s+/g, ' '));
-  const statusIdx = findColumnIndex(headers, ['status'], 12);
-  const folderIdx = findColumnIndex(headers, ['link folder', 'folder'], 11);
-
   const verifiedFolderIds = [];
   const seen = new Set();
-  for (let i = 1; i < rows.length; i++) {
-    const r = rows[i];
-    if (!isVerifiedStatus(r[statusIdx])) continue;
-    const folderId = extractDriveFolderId(r[folderIdx]);
-    if (!folderId || seen.has(folderId)) continue;
-    seen.add(folderId);
-    verifiedFolderIds.push(folderId);
+
+  const collectFromCsv = (csv) => {
+    const parsedRows = parseCsvRows(csv);
+    if (parsedRows.length < 2) return;
+    const hdrs = parsedRows[0].map((h) => h.trim().toLowerCase().replace(/\s+/g, ' '));
+    const sIdx = findColumnIndex(hdrs, ['status'], 12);
+    const fIdx = findColumnIndex(hdrs, ['link folder', 'folder'], 11);
+    for (let i = 1; i < parsedRows.length; i++) {
+      const r = parsedRows[i];
+      if (!isVerifiedStatus(r[sIdx])) continue;
+      const folderId = extractDriveFolderId(r[fIdx]);
+      if (!folderId || seen.has(folderId)) continue;
+      seen.add(folderId);
+      verifiedFolderIds.push(folderId);
+    }
+  };
+
+  collectFromCsv(csvText);
+
+  try {
+    const offRes = await fetch(OFFICIAL_SHEET_CSV_URL, {
+      redirect: 'follow',
+      signal: AbortSignal.timeout(15_000),
+      headers: { Accept: 'text/csv,text/plain,*/*' },
+    });
+    if (offRes.ok) {
+      const offCsv = await offRes.text();
+      if (offCsv.trim() && !/^\s*<!doctype\s+html/i.test(offCsv)) {
+        collectFromCsv(offCsv);
+      }
+    }
+  } catch {
+    // Official sheet lookup is optional; keep athlete index intact
   }
 
   const toFetch = [];

@@ -9,7 +9,7 @@ interface CaborViewProps {
 }
 
 export function CaborView({ caborStats, onSelectCabor }: CaborViewProps) {
-  const [expanded, setExpanded] = useState<string | null>(caborStats[0]?.cabor || null);
+  const [expanded, setExpanded] = useState<string | null>(null);
   const maxTotal = caborStats[0]?.total || 1;
 
   return (

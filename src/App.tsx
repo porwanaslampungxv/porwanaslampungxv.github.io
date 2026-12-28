@@ -13,17 +13,27 @@ import { AthleteDetailDrawer } from './components/AthleteDetailDrawer';
 import { AthletesTableView } from './components/AthletesTableView';
 import { CaborView } from './components/CaborView';
 import { LoginModal } from './components/LoginModal';
+import { OfficialDetailDrawer } from './components/OfficialDetailDrawer';
+import { OfficialsTableView } from './components/OfficialsTableView';
 import { OverviewView } from './components/OverviewView';
 import { ProvincesView } from './components/ProvincesView';
 import { AdminAccount, findAdminByEmail } from './config/admins';
+import { useOfficialSheetSync } from './hooks/useOfficialSheetSync';
 import { useSheetSync } from './hooks/useSheetSync';
-import { AthleteRecord, DashboardFilter, NavView, NormalizedStatus } from './types';
+import {
+  AthleteRecord,
+  DashboardFilter,
+  NavView,
+  NormalizedStatus,
+  OfficialFilter,
+} from './types';
 import { formatSyncClock } from './utils/csvParser';
 import {
   computeCaborStats,
   computeProvinceStats,
   computeSummaryStats,
 } from './utils/dataStats';
+import { computeOfficialSummaryStats } from './utils/officialParser';
 
 const ADMIN_SESSION_KEY = 'porwanas_xv_admin_session_v1';
 const ADMIN_UPDATE_RELOAD_KEY = 'porwanas_xv_update_reload_v1';
@@ -135,11 +145,23 @@ const INITIAL_FILTER: DashboardFilter = {
   onlyIncompleteDocs: false,
 };
 
-const NAV_ITEMS: Array<{ id: NavView; label: string }> = [
+const INITIAL_OFFICIAL_FILTER: OfficialFilter = {
+  search: '',
+  status: 'Semua',
+  province: '',
+  onlyIncompleteDocs: false,
+};
+
+const PUBLIC_NAV_ITEMS: Array<{ id: NavView; label: string }> = [
   { id: 'ringkasan', label: 'Ringkasan' },
   { id: 'atlet', label: 'Data Atlet' },
   { id: 'provinsi', label: 'Provinsi' },
   { id: 'cabor', label: 'Cabor' },
+];
+
+const ADMIN_NAV_ITEMS: Array<{ id: NavView; label: string }> = [
+  ...PUBLIC_NAV_ITEMS,
+  { id: 'official', label: 'Data Ofisial' },
 ];
 
 export default function App() {
@@ -158,7 +180,9 @@ export default function App() {
   const initialSession = useMemo(() => loadInitialAdminState(), []);
   const [view, setView] = useState<NavView>('ringkasan');
   const [filter, setFilter] = useState<DashboardFilter>(INITIAL_FILTER);
+  const [officialFilter, setOfficialFilter] = useState<OfficialFilter>(INITIAL_OFFICIAL_FILTER);
   const [selectedAthleteKey, setSelectedAthleteKey] = useState<string | null>(null);
+  const [selectedOfficialKey, setSelectedOfficialKey] = useState<string | null>(null);
   const [admin, setAdmin] = useState<AdminAccount | null>(initialSession.admin);
   const [loginModalOpen, setLoginModalOpen] = useState(false);
   const [sessionNotice, setSessionNotice] = useState<SessionNotice>(initialSession.notice);
@@ -168,13 +192,41 @@ export default function App() {
   const lastStorageWriteRef = useRef<number>(0);
 
   const isAdmin = admin !== null;
+  const navItems = isAdmin ? ADMIN_NAV_ITEMS : PUBLIC_NAV_ITEMS;
+
+  const {
+    records: officialRecords,
+    isInitialLoading: isOfficialInitialLoading,
+    isSyncing: isOfficialSyncing,
+    error: officialError,
+    lastSyncAt: officialLastSyncAt,
+    lastDiff: officialLastDiff,
+    refreshNow: refreshOfficialsNow,
+    dismissDiff: dismissOfficialDiff,
+  } = useOfficialSheetSync(isAdmin);
+
+  const officialStats = useMemo(
+    () => computeOfficialSummaryStats(officialRecords),
+    [officialRecords]
+  );
+
+  const selectedOfficial = useMemo(
+    () =>
+      selectedOfficialKey
+        ? officialRecords.find((r) => r.key === selectedOfficialKey) || null
+        : null,
+    [officialRecords, selectedOfficialKey]
+  );
 
   const endAdminSession = useCallback((notice: SessionNotice) => {
     setAdmin(null);
     setSelectedAthleteKey(null);
+    setSelectedOfficialKey(null);
     setIdleWarningSeconds(null);
     setSessionNotice(notice);
     setFilter((prev) => ({ ...prev, onlyIncompleteDocs: false }));
+    setOfficialFilter(INITIAL_OFFICIAL_FILTER);
+    setView((prev) => (prev === 'official' ? 'ringkasan' : prev));
     clearStoredAdminSession();
   }, []);
 
@@ -311,9 +363,17 @@ export default function App() {
     setSelectedAthleteKey(record.key);
   };
 
+  const isOfficialView = view === 'official' && isAdmin;
+
   return (
-    <div className="athletic-canvas relative min-h-screen overflow-x-clip text-[#0B1E3D]">
-      {/* Abstract futuristic athletic blue & white geometric backdrop */}
+    <div
+      className={`relative min-h-screen overflow-x-clip transition-colors duration-300 ${
+        isOfficialView
+          ? 'bg-gradient-to-b from-[#FFF6F6] via-[#FFFDFD] to-[#FFF4F4] text-[#3B0A0A]'
+          : 'athletic-canvas text-[#0B1E3D]'
+      }`}
+    >
+      {/* Abstract futuristic athletic geometric backdrop (Red & White for Official, Blue & White for Athlete) */}
       <svg
         aria-hidden="true"
         viewBox="0 0 1440 620"
@@ -323,18 +383,18 @@ export default function App() {
       >
         <defs>
           <linearGradient id="sportArcA" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#0A66FF" stopOpacity="0.16" />
-            <stop offset="60%" stopColor="#00B2FF" stopOpacity="0.06" />
+            <stop offset="0%" stopColor={isOfficialView ? '#DC2626' : '#0A66FF'} stopOpacity="0.16" />
+            <stop offset="60%" stopColor={isOfficialView ? '#FB7185' : '#00B2FF'} stopOpacity="0.06" />
             <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
           </linearGradient>
           <linearGradient id="sportArcB" x1="1" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#0052CC" stopOpacity="0.13" />
-            <stop offset="100%" stopColor="#38BDF8" stopOpacity="0" />
+            <stop offset="0%" stopColor={isOfficialView ? '#991B1B' : '#0052CC'} stopOpacity="0.13" />
+            <stop offset="100%" stopColor={isOfficialView ? '#F87171' : '#38BDF8'} stopOpacity="0" />
           </linearGradient>
           <linearGradient id="sportLine" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stopColor="#0A66FF" stopOpacity="0" />
-            <stop offset="50%" stopColor="#0A66FF" stopOpacity="0.22" />
-            <stop offset="100%" stopColor="#00B2FF" stopOpacity="0" />
+            <stop offset="0%" stopColor={isOfficialView ? '#DC2626' : '#0A66FF'} stopOpacity="0" />
+            <stop offset="50%" stopColor={isOfficialView ? '#DC2626' : '#0A66FF'} stopOpacity="0.22" />
+            <stop offset="100%" stopColor={isOfficialView ? '#FB7185' : '#00B2FF'} stopOpacity="0" />
           </linearGradient>
         </defs>
         <path d="M980 -40 L1440 -40 L1440 410 L760 410 Z" fill="url(#sportArcA)" />
@@ -354,12 +414,30 @@ export default function App() {
           stroke="url(#sportLine)"
           strokeWidth="1"
         />
-        <circle cx="1320" cy="80" r="210" stroke="#0A66FF" strokeOpacity="0.06" strokeWidth="1" />
-        <circle cx="1320" cy="80" r="145" stroke="#00A3FF" strokeOpacity="0.08" strokeWidth="1" />
+        <circle
+          cx="1320"
+          cy="80"
+          r="210"
+          stroke={isOfficialView ? '#DC2626' : '#0A66FF'}
+          strokeOpacity="0.07"
+          strokeWidth="1"
+        />
+        <circle
+          cx="1320"
+          cy="80"
+          r="145"
+          stroke={isOfficialView ? '#EF4444' : '#00A3FF'}
+          strokeOpacity="0.09"
+          strokeWidth="1"
+        />
       </svg>
 
       {/* Clean 3-zone sticky top bar */}
-      <header className="sticky top-0 z-30 border-b border-[#D5E3F7] bg-white/88 backdrop-blur-md">
+      <header
+        className={`sticky top-0 z-30 border-b bg-white/90 backdrop-blur-md transition-colors ${
+          isOfficialView ? 'border-[#F3D2D2]' : 'border-[#D5E3F7]'
+        }`}
+      >
         <div className="mx-auto flex h-16 max-w-[1320px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
           {/* Zone 1: Brand mark */}
           <button
@@ -384,8 +462,9 @@ export default function App() {
 
           {/* Zone 2: Concise single-line navigation */}
           <nav aria-label="Navigasi utama" className="hidden items-center gap-1 md:flex">
-            {NAV_ITEMS.map((item) => {
+            {navItems.map((item) => {
               const active = view === item.id;
+              const isOfficialTab = item.id === 'official';
               return (
                 <button
                   key={item.id}
@@ -393,13 +472,21 @@ export default function App() {
                   onClick={() => setView(item.id)}
                   className={`relative rounded-md px-3.5 py-2 text-[13.5px] font-semibold whitespace-nowrap shrink-0 transition-all ${
                     active
-                      ? 'bg-[#EBF3FF] text-[#004BD6]'
-                      : 'text-[#475D7A] hover:bg-[#F1F6FE] hover:text-[#0B1E3D]'
+                      ? isOfficialTab
+                        ? 'bg-[#FFF1F1] text-[#B91C1C]'
+                        : 'bg-[#EBF3FF] text-[#004BD6]'
+                      : isOfficialTab
+                        ? 'text-[#6B4A4A] hover:bg-[#FFF5F5] hover:text-[#991B1B]'
+                        : 'text-[#475D7A] hover:bg-[#F1F6FE] hover:text-[#0B1E3D]'
                   }`}
                 >
                   {item.label}
                   {active && (
-                    <span className="absolute right-3 bottom-0 left-3 h-[2px] rounded-full bg-gradient-to-r from-[#0052CC] to-[#00B2FF]" />
+                    <span
+                      className={`absolute right-3 bottom-0 left-3 h-[2px] rounded-full bg-gradient-to-r ${
+                        isOfficialTab ? 'from-[#991B1B] to-[#FB7185]' : 'from-[#0052CC] to-[#00B2FF]'
+                      }`}
+                    />
                   )}
                 </button>
               );
@@ -410,22 +497,29 @@ export default function App() {
           <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
-              disabled={isSyncing}
-              onClick={() => void refreshNow()}
-              aria-label={isSyncing ? 'Sedang menyinkronkan data' : 'Perbarui data sekarang'}
+              disabled={isSyncing || (isAdmin && isOfficialSyncing)}
+              onClick={() => {
+                void refreshNow();
+                if (isAdmin) void refreshOfficialsNow();
+              }}
+              aria-label={
+                isSyncing || (isAdmin && isOfficialSyncing)
+                  ? 'Sedang menyinkronkan data'
+                  : 'Perbarui data sekarang'
+              }
               title={
-                isSyncing
+                isSyncing || (isAdmin && isOfficialSyncing)
                   ? 'Sedang menyinkronkan data...'
                   : 'Tersinkronisasi otomatis setiap 30 detik (klik untuk perbarui sekarang)'
               }
               className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border transition-colors ${
-                isSyncing
+                isSyncing || (isAdmin && isOfficialSyncing)
                   ? 'border-[#0A66FF] bg-[#EBF3FF] text-[#0A66FF]'
                   : 'border-[#CFE0FA] bg-white text-[#0052CC] hover:border-[#0A66FF] hover:bg-[#F1F6FE]'
               }`}
             >
               <RefreshCw
-                className={`h-4 w-4 ${isSyncing ? 'animate-spin' : ''}`}
+                className={`h-4 w-4 ${isSyncing || (isAdmin && isOfficialSyncing) ? 'animate-spin' : ''}`}
                 strokeWidth={2.2}
               />
             </button>
@@ -459,8 +553,9 @@ export default function App() {
           aria-label="Navigasi seluler"
           className="flex items-center gap-1 overflow-x-auto border-t border-[#E3ECFA] px-4 py-1.5 md:hidden"
         >
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const active = view === item.id;
+            const isOfficialTab = item.id === 'official';
             return (
               <button
                 key={item.id}
@@ -468,8 +563,12 @@ export default function App() {
                 onClick={() => setView(item.id)}
                 className={`rounded-md px-3 py-1.5 text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
                   active
-                    ? 'bg-[#EBF3FF] text-[#004BD6]'
-                    : 'text-[#475D7A] hover:text-[#0B1E3D]'
+                    ? isOfficialTab
+                      ? 'bg-[#FFF1F1] text-[#B91C1C]'
+                      : 'bg-[#EBF3FF] text-[#004BD6]'
+                    : isOfficialTab
+                      ? 'text-[#6B4A4A] hover:text-[#991B1B]'
+                      : 'text-[#475D7A] hover:text-[#0B1E3D]'
                 }`}
               >
                 {item.label}
@@ -560,6 +659,33 @@ export default function App() {
           </div>
         )}
 
+        {/* Live update diff notification (Official, admin only) */}
+        {isAdmin && officialLastDiff && (
+          <div className="mb-5 flex items-center justify-between gap-4 rounded-lg border border-[#BBD7FF] bg-[#EEF5FF] px-4 py-3 text-[13px] text-[#0B3C91]">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-[#0A66FF]" />
+              <span>
+                Data Ofisial diperbarui ({formatSyncClock(officialLastDiff.detectedAt)}):{' '}
+                {officialLastDiff.added > 0 && <strong>+{officialLastDiff.added} baris baru</strong>}
+                {officialLastDiff.added > 0 &&
+                  (officialLastDiff.updated > 0 || officialLastDiff.removed > 0) &&
+                  ', '}
+                {officialLastDiff.updated > 0 && <strong>{officialLastDiff.updated} diubah</strong>}
+                {officialLastDiff.updated > 0 && officialLastDiff.removed > 0 && ', '}
+                {officialLastDiff.removed > 0 && <strong>{officialLastDiff.removed} dihapus</strong>}.
+              </span>
+            </div>
+            <button
+              type="button"
+              aria-label="Tutup pemberitahuan"
+              onClick={dismissOfficialDiff}
+              className="rounded p-1 hover:bg-[#DCEAFF]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
         {/* Sync error alert */}
         {error && (
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#F1CACA] bg-[#FFF5F5] px-4 py-3 text-[13px] text-[#9B1C1C]">
@@ -625,6 +751,20 @@ export default function App() {
             provinceStats={provinceStats}
             onSelectProvince={handleFilterByProvince}
           />
+        ) : view === 'official' && isAdmin ? (
+          <OfficialsTableView
+            records={officialRecords}
+            stats={officialStats}
+            isInitialLoading={isOfficialInitialLoading}
+            isSyncing={isOfficialSyncing}
+            error={officialError}
+            lastSyncAt={officialLastSyncAt}
+            filter={officialFilter}
+            onChangeFilter={setOfficialFilter}
+            onResetFilter={() => setOfficialFilter(INITIAL_OFFICIAL_FILTER)}
+            onRefresh={() => void refreshOfficialsNow()}
+            onSelectOfficial={(rec) => setSelectedOfficialKey(rec.key)}
+          />
         ) : (
           <CaborView caborStats={caborStats} onSelectCabor={handleFilterByCabor} />
         )}
@@ -645,6 +785,13 @@ export default function App() {
           relatedEntries={relatedEntries}
           onClose={() => setSelectedAthleteKey(null)}
           onSelectRelated={handleSelectAthlete}
+        />
+      )}
+
+      {isAdmin && (
+        <OfficialDetailDrawer
+          record={selectedOfficial}
+          onClose={() => setSelectedOfficialKey(null)}
         />
       )}
 
